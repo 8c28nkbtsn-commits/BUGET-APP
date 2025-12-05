@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Budget & Invest</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+    }
+    .tab {
+      display: flex;
+      background: #1e293b;
+    }
+    .tab button {
+      flex: 1;
+      padding: 12px;
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-weight: 600;
+    }
+    .tab button.active {
+      background: #22c55e;
+      color: #0f172a;
+      border-radius: 6px;
+      margin: 4px;
+    }
+    .section {
+      padding: 14px;
+    }
+    .card {
+      background: #1e293b;
+      padding: 14px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+    }
+    .value {
+      font-size: 26px;
+      font-weight: bold;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px;
+      margin-top: 6px;
+      margin-bottom: 12px;
+      border-radius: 8px;
+      border: none;
+      background: #0f172a;
+      color: white;
+    }
+    button.save {
+      width: 100%;
+      padding: 12px;
+      background: #22c55e;
+      border: none;
+      color: white;
+      font-weight: bold;
+      border-radius: 8px;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="tab">
+  <button class="active" onclick="openTab('budget')">Budget</button>
+  <button onclick="openTab('invest')">Investissements</button>
+</div>
+
+<div id="budget" class="section">
+
+  <div class="card">
+    <div>Solde actuel :</div>
+    <div id="balance" class="value">0 €</div>
+  </div>
+
+  <div class="card">
+    <h3>Ajouter une transaction</h3>
+    <select id="txType">
+      <option value="Revenu">Revenu</option>
+      <option value="Dépense">Dépense</option>
+    </select>
+    <input id="txCategory" placeholder="Catégorie (ex : courses)">
+    <input id="txAmount" placeholder="Montant (€)" type="number">
+    <textarea id="txNote" placeholder="Note (optionnel)"></textarea>
+    <button class="save" onclick="addTransaction()">Enregistrer</button>
+  </div>
+
+  <div class="card">
+    <h3>Historique</h3>
+    <div id="txList"></div>
+  </div>
+
+</div>
+<div id="invest" class="section" style="display:none">
+
+  <div class="card">
+    <div>Valeur totale :</div>
+    <div id="investTotal" class="value">0 €</div>
+  </div>
+
+  <div class="card">
+    <h3>Ajouter une position</h3>
+    <input id="hTicker" placeholder="Ticker (ex : MSFT)">
+    <input id="hName" placeholder="Nom (ex : Microsoft)">
+    <select id="hType">
+      <option>Action</option>
+      <option>ETF</option>
+    </select>
+    <input id="hQty" placeholder="Quantité" type="number">
+    <input id="hBuy" placeholder="Prix d'achat (€)" type="number">
+    <input id="hCur" placeholder="Prix actuel (€)" type="number">
+    <button class="save" onclick="addHolding()">Ajouter</button>
+  </div>
+
+  <div class="card">
+    <h3>Portefeuille</h3>
+    <canvas id="pieChart"></canvas>
+    <div id="holdingList"></div>
+  </div>
+
+</div>
+<script>
+let transactions = JSON.parse(localStorage.getItem("tx") || "[]");
+let holdings = JSON.parse(localStorage.getItem("hold") || "[]");
+
+function openTab(tab) {
+  document.getElementById("budget").style.display = tab === "budget" ? "block" : "none";
+  document.getElementById("invest").style.display = tab === "invest" ? "block" : "none";
+  document.querySelectorAll(".tab button").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".tab button")[tab === "budget" ? 0 : 1].classList.add("active");
+}
+
+function save() {
+  localStorage.setItem("tx", JSON.stringify(transactions));
+  localStorage.setItem("hold", JSON.stringify(holdings));
+}
+
+function format(n) { return n.toLocaleString("fr-FR") + " €"; }
+
+function renderTransactions() {
+  let html = "";
+  let bal = 0;
+  transactions.forEach(t => {
+    bal += t.amount;
+    html += `<div>• ${t.category} : <b>${format(t.amount)}</b></div>`;
+  });
+  document.getElementById("balance").innerHTML = format(bal);
+  document.getElementById("txList").innerHTML = html || "Aucune transaction.";
+}
+
+function addTransaction() {
+  let type = txType.value;
+  let amt = parseFloat(txAmount.value);
+  if (isNaN(amt)) return;
+
+  if (type === "Dépense") amt = -Math.abs(amt);
+
+  transactions.push({
+    type,
+    category: txCategory.value,
+    amount: amt,
+    note: txNote.value,
+    date: Date.now()
+  });
+
+  save();
+  renderTransactions();
+}
+
+function renderHoldings() {
+  let total = holdings.reduce((s, h) => s + h.qty * h.cur, 0);
+  document.getElementById("investTotal").innerHTML = format(total);
+
+  let list = "";
+  holdings.forEach(h => {
+    let val = h.qty * h.cur;
+    let inv = h.qty * h.buy;
+    let gain = val - inv;
+    list += `<div>• ${h.ticker} : ${format(val)} (gain ${format(gain)})</div>`;
+  });
+
+  document.getElementById("holdingList").innerHTML = list || "Aucune position.";
+
+  updateChart();
+}
+
+function addHolding() {
+  holdings.push({
+    ticker: hTicker.value,
+    name: hName.value,
+    type: hType.value,
+    qty: parseFloat(hQty.value),
+    buy: parseFloat(hBuy.value),
+    cur: parseFloat(hCur.value)
+  });
+  save();
+  renderHoldings();
+}
+
+let pieChart;
+function updateChart() {
+  const ctx = document.getElementById("pieChart");
+  const labels = holdings.map(h => h.ticker);
+  const data = holdings.map(h => h.qty * h.cur);
+
+  if (pieChart) pieChart.destroy();
+
+  pieChart = new Chart(ctx, {
+    type: "doughnut",
+    data: { labels, datasets: [{ data }] },
+    options: { responsive: true }
+  });
+}
+
+renderTransactions();
+renderHoldings();
+</script>
+
+</body>
+</html>
